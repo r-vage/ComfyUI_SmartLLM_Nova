@@ -1,3 +1,16 @@
+## 2026-11-29
+
+### Version: 1.1.24
+
+- **Fix**
+  - Scene Motion Analysis asks for a single opening composition in steady shots. It distinguishes performer movement and differing crop estimates from a visible zoom, including when it combines overlapping windows. A cut establishes the incoming framing immediately.
+- **Changed files**
+  - .defaults/tasks/builtin.scene-motion-analysis.json.example
+  - Readme/Smart_LM_Loader_Guide.md
+  - core/sml/scene_motion.py
+  - core/sml/sequence_analysis.py
+  - pyproject.toml
+
 ## 2026-11-28
 
 ### Version: 1.1.23

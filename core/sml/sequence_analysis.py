@@ -158,6 +158,18 @@ def _merge(observations, prompt, task, generate, context_size, max_tokens):
     context.pop("request_images", None)
     context.pop("frame_indices", None)
     context.pop("frame_seconds", None)
+    motion = SCENE_TASK_MODES.get(task) == "motion"
+    camera_instruction = (
+        "Use opening_framing as the existing composition. At a cut the new framing is already on screen in the first "
+        "incoming frame. Do not animate between the two views. For overlapping windows in the same shot, differing "
+        "crop estimates alone belong in uncertainties. Describe one established composition and the performer's actions. "
+        "Include a within-shot change of scale only if successive samples in a window show it or frame_scale_evidence "
+        "supports it. Preserve a reported abrupt edit and a supported camera path, including its direction and endpoint. "
+        if motion else
+        "Keep observed framing changes after the opening. Carry the observed camera angle and within-shot camera path "
+        "into the paragraph, including the direction and endpoint of a zoom. Preserve a change of shot size without "
+        "naming a camera move when its cause is uncertain. "
+    )
     instruction = (
         "Combine the following independently observed chronological windows into ONE response in the selected task's format. "
         "Use only these observations; images are not attached to this synthesis request. Overlapping windows show some of "
@@ -166,9 +178,7 @@ def _merge(observations, prompt, task, generate, context_size, max_tokens):
         "Preserve separately observed repetitions and distinct intermediate gestures, "
         "framing, camera movement, expressions and all task-appropriate appearance/setting detail. Keep simultaneous actions together. "
         "Start the generation paragraph with opening_framing and scene_start_pose when supplied, and preserve scene_end_pose "
-        "as the ending snapshot. Keep observed framing changes after the opening. Carry the observed camera angle "
-        "and within-shot camera path into the paragraph, including the direction and endpoint of a zoom. "
-        "Preserve a change of shot size without naming a camera move when its cause is uncertain. "
+        f"as the ending snapshot. {camera_instruction}"
         "Intermediate window boundaries do not imply a reset or another gesture. "
         "An unchanged shot number does not prove continuous motion: retain reported discontinuities and "
         "uncertainties without inventing connecting movement. "
@@ -189,6 +199,12 @@ def _merge(observations, prompt, task, generate, context_size, max_tokens):
             group, payloads, size = [], [], 0
             while index < len(current):
                 payload = _merge_payload(current[index], structured)
+                if motion and group:
+                    previous = group[-1]
+                    if previous["last_shot"] != payload["shot"]:
+                        payload["boundary"] = "cut"
+                    elif payload["start"] <= previous["end"]:
+                        payload["boundary"] = "overlap"
                 encoded = json.dumps(payload, ensure_ascii=False)
                 if group and size + len(encoded) > budget:
                     break
