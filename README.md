@@ -92,7 +92,8 @@ sizing and stride are inactive. Ordinary image inputs pass through to the output
 
 Some generative tasks intentionally use `user_prompt` as their source material:
 
-- For **MiniMax H3 Story**, enter a short premise under **Prompt**. Set **Story clips** to **1** for one H3 prompt, **0** for an automatic count, or a positive number for exactly that many connected clip prompts. The **text** output carries each complete three-field prompt as a separate list item in playback order.
+- For **MiniMax H3 Story**, supply a premise, reference images with a vision model, or both. In **Frames** mode, open **Image handling**. **Together: Off** starts a story for each picture. **Together: On** uses the references in one story. Set **Story clips** to **1** for one H3 prompt per story, **0** for an automatic count, or a positive number for exactly that many connected clips. Each **text** item is a complete three-field H3 prompt.
+- The other **MiniMax H3** prompt tasks, **Wan 2.2**, **Wan 2.2 CN Atomic**, and **LTX 2.3 I2V** also support **Story clips**. A value of **0** or **1** keeps the usual result. A count of **2** or more writes that many connected prompts in the selected task’s own format. Each input starts a separate series.
 - For a Wan or LTX image-to-video task, connect the starting image and describe
   the intended motion, action, dialogue, style, or camera behavior in
   `user_prompt`.

@@ -117,8 +117,8 @@ def validate_task(value, *, legacy=False):
         raise ValueError("Detection tasks require a supported spatial or Florence operation.")
     if value["handler"] in {"grounding", "region_caption", "florence", "scene_motion", "scene_description"} and input_spec["images"] != "required":
         raise ValueError("This operation requires image input.")
-    if value["handler"] == "h3_story" and (input_spec["text"] != "required" or input_spec["images"] != "none"):
-        raise ValueError("H3 story clips require a text brief and use no image input.")
+    if value["handler"] == "h3_story" and input_spec["text"] == input_spec["images"] == "none":
+        raise ValueError("H3 Story needs a text or image input.")
     if value["handler"] == "grounding" and (input_spec["query"] != "terms" or input_spec["text"] != "required"):
         raise ValueError("Phrase grounding requires query text and the terms policy.")
     if input_spec["query"] == "terms" and value["handler"] != "grounding":
@@ -191,6 +191,13 @@ class Task:
     def internal(self): return self.definition["internal"]
     @property
     def output(self): return HANDLERS[self.handler]
+
+    @property
+    def story_clip_format(self):
+        if self.output in {"h3", "h3_clips"}:
+            return "h3"
+        return {"builtin.wan-2-2-scene-5s": "wan", "builtin.wan-2-2-cn-atomic": "wan_cn",
+                "builtin.ltx-2-3-i2v": "ltx"}.get(self.id)
 
 
 @dataclass(frozen=True)
@@ -399,6 +406,7 @@ def catalog_metadata(entry, kind):
         values.append({"id": task.id, "name": task.name, "aliases": task.definition["aliases"],
                        "group": LEGACY_TASK_GROUPS.get(task.definition["group"], task.definition["group"]), "description": task.definition["description"],
                        "handler": task.handler, "output": task.output, "input": task.definition["input"],
+                       "supports_story_clips": bool(task.story_clip_format),
                        "florence_operation": task.florence_id, "issue": model_issue(task, entry, kind),
                        "revision": task.revision, "enabled": task.enabled})
     return copy.deepcopy({"tasks": values, "groups": TASK_GROUPS, "group_aliases": LEGACY_TASK_GROUPS,

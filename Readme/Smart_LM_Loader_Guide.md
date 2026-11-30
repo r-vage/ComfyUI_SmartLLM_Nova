@@ -883,9 +883,13 @@ disables automatic story mode and uses the custom instructions. Workflows saved
 with former H3 `5s` or `15s` labels are migrated automatically, although those
 retired labels are no longer shown in the task dropdown.
 The H3 tasks do not ask follow-up questions or add Markdown character, clothing,
-camera, or scene sections. When an image-mode action is vague or missing, they
-animate only subtle motion supported by visible image content instead of
-inventing a new plot; the explicit empty Scene story mode is the exception.
+camera, or scene sections. For a story from an individual reference, begin the brief
+with “Create a story about the pictured person.” H3, Wan and LTX plan an event
+from the reference, then write it in the selected task’s format. You can also
+name the event yourself. Scene JSON and chronological scene analysis keep the
+observed action. A request
+to animate a still with no specified action keeps the motion subtle. MiniMax H3
+Scene also has its automatic empty-prompt story mode.
 Edit task instructions if a small-context model needs a shorter prompt; preserve the required output fields.
 
 ### MiniMax H3 Story
@@ -898,9 +902,20 @@ Set **Story clips** in the **Prompt** section.
 - **0** lets the model outline the story and choose how many clips it needs.
 - **Any positive count**, such as **5**, writes exactly that many consecutive prompts per brief. The loader plans the beats, then writes each clip in order with the original brief, the preceding clip's ending view and its sound cues. Each model request has its own **Max tokens** budget. **Context size** needs room for the brief, the preceding clip and the new reply. A missing or malformed outline falls back to the requested count, or one clip in automatic mode.
 
-The loader's **text** socket carries one STRING item per clip in playback order. Each contains `integrated_multimodal_description` beginning with `[Shot 1]`, followed by `overall_soundscape` and `non_diegetic_music`. A connected list of briefs starts a separate story for each one. Reference images for video generation go to the video model. To derive the brief from an image, a description task can feed the story task as the final step of a task chain.
+The loader's **text** socket carries one STRING item per clip in playback order. Each contains `integrated_multimodal_description` beginning with `[Shot 1]`, followed by `overall_soundscape` and `non_diegetic_music`. A connected list of briefs starts a separate story for each one.
+
+Connect references to the story writer's **images** socket and use a vision-capable model to include what the person is wearing. The writer identifies visible garments, colors, accessories and setting, and proposes an action for the subject. Each clip receives those details and the original brief. You can also leave the brief empty and let the writer invent an event for the pictured subject. In the **Mode** bar choose **Frames**, then open **Image handling**. **Together: Off** starts a fresh story for each image in order. With three references, **Story clips = 1** returns three prompts, and **Story clips = 3** returns nine. **Together: On** uses the references as one sequence. With a text-only model, describe any appearance you want in the brief.
 
 In Eclipse's **Video Timeline Planner**, connect **text** directly to **scene_prompts**. Choose **Seconds per clip** and **Separate at cuts** for a separate render per story beat. Use **Continue shot** on the outgoing transitions to carry motion between renders. To retain the story's audio fields, leave the manual sound description blank and keep audio fields out of the global direction. For several shot directions inside a single render, the existing H3 Timeline tasks accept a shot count in the prompt.
+
+### Story clips for H3, Wan and LTX video prompts
+
+In **Prompt → Story clips**, **0** or **1** uses the selected task’s existing output, including **Scene JSON** when enabled for visual input. A value of **2** or more produces exactly that many connected prompts per input. With **3**, the loader reads the scene once, plans three beats from the source result and your direction, and returns three STRING items in playback order. Each clip has its own **Max tokens** budget. Each input starts a fresh series.
+
+- **MiniMax H3 Scene** and the **T2VA, I2VA, FL2VA and L2VA Timeline** tasks keep their three H3 fields per clip. Shots within a prompt stay together. Opening and ending reference positions apply across the series.
+- **Wan 2.2** writes a cinematic paragraph for each clip. **Wan 2.2 CN Atomic** writes each paragraph in Chinese, including with an English brief. **LTX 2.3 I2V** starts each paragraph with `Style:`. If a clip misses its format or the CN task answers in English, the loader asks for one correction. You can still edit the draft if that correction also misses.
+- With **Together: On**, **Grid**, or **VIDEO**, the loader finishes the source analysis before writing the series. With **Frames** and **Together: Off**, each image gets its own series. In a task chain, the clip count applies to the final video prompt task.
+- A multi-clip series returns native render prompts on **text**, including when **Scene JSON** is enabled. **Scene Motion Analysis**, **Scene Description (T2V)**, and **Video Summary** keep their source-analysis output. **MiniMax H3 Story** retains its own automatic-count behavior at **0**.
 
 ### Stories and songs with visual support
 

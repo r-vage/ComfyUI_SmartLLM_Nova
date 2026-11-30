@@ -35,7 +35,8 @@ def with_prompt_flow(function):
         system = kwargs.get('system_prompt')
         if system is None:
             system = get_system_prompt(task.id)
-        kwargs['prompt'] = (str(kwargs.get('prompt') or '') if observing.get() else
+        apply_template = kwargs.pop('apply_task_template', True)
+        kwargs['prompt'] = (str(kwargs.get('prompt') or '') if observing.get() or not apply_template else
                             user_message(task, kwargs.get('prompt'), template=config['instruction_template']))
         kwargs['system_prompt'] = system
         token = push_system_prompt_override(system)

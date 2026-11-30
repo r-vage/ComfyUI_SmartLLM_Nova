@@ -1,4 +1,26 @@
-## 2026-11-29
+## 2026-11-30
+
+### Version: 1.1.25
+
+- **Feat**
+  - Story clips can write a chosen number of connected MiniMax H3, Wan 2.2, Wan 2.2 CN Atomic or LTX 2.3 I2V prompts. Each clip follows the selected task’s format and language. Frame sequences are analyzed once per source before the clips are written.
+  - Each story clip written from an individual still carries its source image index on the text output, including when the writer chooses a different number of clips for each image.
+- **Fix**
+  - MiniMax H3 Story reads each visual reference and carries visible clothing and other identifying details into the requested story. Individual images receive separate stories, and Together uses all references in one story.
+  - For an explicit story request, H3, Wan and LTX reference-image writers plan an event before formatting the video prompt. H3 field names retain their lowercase spelling. A chained video writer receives both the original direction and the preceding task’s result.
+- **Changed files**
+  - .defaults/tasks/builtin.minimax-h3-*.json.example
+  - .defaults/tasks/builtin.wan-2-2-*.json.example
+  - .defaults/tasks/builtin.ltx-2-3-i2v.json.example
+  - README.md
+  - Readme/Smart_LM_Loader_Guide.md
+  - core/sml/creative_inputs.py
+  - core/sml/h3_story.py
+  - core/sml/prompt_flow.py
+  - core/sml/task_library.py
+  - js/nova-task-library.js
+  - py/RvLoader_SmartLMLoader.py
+  - pyproject.toml
 
 ### Version: 1.1.24
 

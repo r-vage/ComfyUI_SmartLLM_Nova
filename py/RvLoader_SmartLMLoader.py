@@ -22,7 +22,10 @@ from ..core.image_helpers import unwrap_value as _unwrap_scalar
 from ..core.logger import log
 from ..core.sml.config_templates import TemplateContext
 from ..core.sml.creative_inputs import (
+    STORY_ACTION,
+    VISUAL_NOTES,
     observing,
+    requests_story,
     supported_prompt,
     uses_visual_support,
     visual_support_request,
@@ -33,7 +36,13 @@ from ..core.sml.generation_control import (
     set_generation_backend,
     with_generation_control,
 )
-from ..core.sml.h3_story import story_visual, write_story
+from ..core.sml.h3_story import (
+    StoryClipPrompt,
+    story_visual,
+    video_chain_prompt,
+    write_story,
+    write_video_paragraph,
+)
 from ..core.sml.image_inputs import (
     group_images,
     materialize_source,
@@ -442,7 +451,7 @@ def _normalize_h3_output(task_name, output, image_count):
         first_field is not None
         and first_field.group(1).lower() == "integrated_multimodal_description"
     ):
-        return text[first_field.start() :].lstrip()
+        return _H3_FIELD_PATTERN.sub(lambda match: match[0].lower(), text[first_field.start():].lstrip())
     return text
 
 
@@ -1088,6 +1097,48 @@ def _complete_h3_prompt(task_name, generate, fallback_prompt, image_count, *, st
     return result, {**(data if isinstance(data, dict) else {}), "h3_format_fallback": True}
 
 
+def _write_video_clips(task, count, guidance, source_result, image_count, frame_sequence, generation):
+    """Compose the final clip list once, using the selected task's source-grounded result."""
+    brief = (
+        (f"User direction:\n{guidance}\n\n" if guidance else "")
+        + f"Source scene:\n{source_result}\n\n"
+        "Use the user's requested events as the arc. When asked to invent a story, give the subject "
+        "a cause, a visible action and an outcome grounded in the source. Carry distinctive source details "
+        "into the action, honoring any requested changes or exclusions. For an observational request, "
+        "distribute the observed actions in order. Preserve source cuts and explicit reference endpoints."
+    )
+
+    def generate(request, *, apply_task_template=True):
+        result, _, data, _, _ = _dispatch_generate(
+            **generation, task_name=task.id, llm_mode=task.id, prompt=request, is_text_only_task=True,
+            apply_task_template=apply_task_template,
+        )
+        return result, data
+
+    def render(request, fallback):
+        if task.output == "h3":
+            text, _ = _complete_h3_prompt(task.id, partial(generate, request), fallback, image_count)
+            return text
+        return write_video_paragraph(task, request, generate)
+
+    # Original images were read and validated by the source task. The writer works
+    # from that result, including endpoint order, even after a multi-window analysis.
+    instruction = (
+        "\n\nCLIP WRITING: Use the source scene as the visual reference for the whole series. "
+        "No new images are attached. Use the opening reference at the start of the series and reach any "
+        "specified final reference in its last clip. Write only the assigned beat in this task's "
+        "usual output format and language. Open at the preceding ending position and show the new action "
+        "completing on screen. The previous action is over. Avoid replaying it or copying its opening sentence. "
+        "An internal shot is part of the current clip. Omit clip numbers, planning notes and meta-commentary."
+    )
+    token = push_system_prompt_override(get_system_prompt(task.id) + instruction)
+    try:
+        with sequence_context(frame_sequence, image_count):
+            return write_story(brief, count, partial(generate, apply_task_template=False), render, task_name=task.name)
+    finally:
+        reset_system_prompt_override(token)
+
+
 # ============================================================================
 # Multi-Task Chaining
 # ============================================================================
@@ -1120,6 +1171,7 @@ def _run_multi_task_chain(
     enable_thinking=False,
     direct_system_prompt="",
     story_clips=1,
+    original_prompt="",
 ):
     # Run tasks 2..N sequentially, chaining output → input.
     # Returns (final_result, final_data).
@@ -1163,7 +1215,7 @@ def _run_multi_task_chain(
         chained_llm_mode = task_name.lower().replace(" ", "_")
 
         # Don't prepend system — backend handles system + few-shot via llm_mode
-        prompt = current_text
+        prompt = video_chain_prompt(original_prompt, current_text) if get_task(task_name).story_clip_format else current_text
 
         dispatch_kwargs = {
             "prompt": prompt,
@@ -1193,12 +1245,12 @@ def _run_multi_task_chain(
             "stop_sequences": stop_sequences,
         }
 
-        def generate_stage(prompt=current_text, dispatch_kwargs=dispatch_kwargs):
+        def generate_stage(prompt=prompt, dispatch_kwargs=dispatch_kwargs):
             result, _, data, _, _ = _dispatch_generate(instance, **{**dispatch_kwargs, "prompt": prompt})
             return result, data
 
         task_result, task_data = _generate_with_task_contract(
-            task_name, generate_stage, user_prompt=current_text,
+            task_name, generate_stage, user_prompt=prompt,
             previous_task=canonicalize_task_name(tasks_to_run[idx - 1]), story_clips=story_clips,
         )
 
@@ -1705,7 +1757,8 @@ class RvLoader_SmartModelLoader_LM(SmartLLMPanel, io.ComfyNode):
                 ),
                 io.String.Input("task_sequence", default="", optional=True, tooltip="Ordered task IDs selected in Tasks."),
                 io.Int.Input("story_clips", default=1, min=0, step=1, optional=True,
-                             tooltip="MiniMax H3 Story: one complete H3 text item per clip. 0 lets the model plan the count."),
+                             tooltip="Number of connected prompts in the selected video task’s format. "
+                                     "0 keeps the usual output, or chooses the count automatically for MiniMax H3 Story."),
                 io.String.Input("direct_system_prompt", default="", optional=True, multiline=True,
                                 tooltip="Local Direct Chat system instructions. Empty uses the task file."),
                 io.Boolean.Input(
@@ -2064,10 +2117,13 @@ class RvLoader_SmartModelLoader_LM(SmartLLMPanel, io.ComfyNode):
             if s.strip()
         ] or None
 
+        h3_story = handler(task) == "h3_story"
         if selected_tasks:
             policy = selected_tasks[0].definition['input']
             if policy['text'] == 'required' and any(not prompt.strip() for prompt in user_prompts):
                 raise ValueError(f"{selected_tasks[0].name} requires user guidance.")
+            if h3_story and not flat_images and frame_source is None and any(not prompt.strip() for prompt in user_prompts):
+                raise ValueError(f"{selected_tasks[0].name} requires user guidance or a reference image with a vision-capable model.")
             if policy['text'] == 'none' and any(prompt.strip() for prompt in user_prompts):
                 raise ValueError(f"{selected_tasks[0].name} does not accept user text. Clear the Prompt field.")
             if policy['images'] == 'required' and not flat_images and frame_source is None:
@@ -2336,6 +2392,14 @@ class RvLoader_SmartModelLoader_LM(SmartLLMPanel, io.ComfyNode):
 
         results = []
         output_images = ignored_images if ignored_images is not None else []
+        generation = {
+            "instance": instance, "model_family": model_family, "max_tokens": max_tokens,
+            "temperature": temperature, "top_p": top_p, "top_k": top_k, "num_beams": num_beams,
+            "do_sample": do_sample, "seed": seed, "repetition_penalty": repetition_penalty,
+            "context_size": context_size, "use_few_shot": False, "enable_thinking": enable_thinking,
+            "min_p": min_p, "mirostat": mirostat_int, "mirostat_eta": mirostat_eta,
+            "mirostat_tau": mirostat_tau, "repeat_last_n": repeat_last_n, "stop_sequences": stop_list,
+        }
 
         import comfy.utils  # type: ignore
         pbar = comfy.utils.ProgressBar(num_runs)
@@ -2392,36 +2456,18 @@ class RvLoader_SmartModelLoader_LM(SmartLLMPanel, io.ComfyNode):
                                        else generation_frame_count)
 
                 def generate_visual(prompt, image, logical_count=None, synthesis=False, frame_limit=request_frame_count,
-                                    *, observation_only=False, source_prompt=original_prompt):
+                                    *, support=None, source_prompt=original_prompt):
                     _override_token = push_system_prompt_override(system_prompt)
                     try:
                         with (sequence_context(image_handling == "frame_sequence" and (image is not None or synthesis), logical_count),
-                              visual_support_request(observation_only)):
+                              visual_support_request(support is not None, instruction=support)):
                             return _generate_with_h3_recovery(
-                                model_family=model_family,
-                                instance=instance,
+                                **generation,
                                 task_name=task,
                                 user_prompt=prompt,
                                 source_prompt=source_prompt,
                                 input_image=image,
-                                max_tokens=max_tokens,
-                                temperature=temperature,
-                                top_p=top_p,
-                                top_k=top_k,
-                                num_beams=num_beams,
-                                do_sample=do_sample,
-                                seed=seed,
-                                repetition_penalty=repetition_penalty,
-                                context_size=context_size,
                                 frame_count=len(image) if logical_count is not None and image is not None else frame_limit,
-                                use_few_shot=False,
-                                enable_thinking=enable_thinking,
-                                min_p=min_p,
-                                mirostat=mirostat_int,
-                                mirostat_eta=mirostat_eta,
-                                mirostat_tau=mirostat_tau,
-                                repeat_last_n=repeat_last_n,
-                                stop_sequences=stop_list,
                                 story_clips=story_clips,
                                 h3_story_mode=_should_use_h3_story_mode(
                                     task,
@@ -2433,7 +2479,9 @@ class RvLoader_SmartModelLoader_LM(SmartLLMPanel, io.ComfyNode):
                         reset_system_prompt_override(_override_token)
 
                 # ── Generate (with system-prompt override if connected) ───
+                support = None
                 if use_sequence_media:
+                    support = VISUAL_NOTES if uses_visual_support(task) else None
                     tile_side = grid_tile_side if image_grid else (max_image_side or 1024)
                     if videos:
                         frames = video_frames(single_img, instance, tile_side, video_sample_fps, video_cut_threshold)
@@ -2441,23 +2489,36 @@ class RvLoader_SmartModelLoader_LM(SmartLLMPanel, io.ComfyNode):
                         frames = image_frames(frame_source if frame_source is not None else single_img,
                                               instance, tile_side, image_stride, disk=frame_source is not None)
                     capacity = grid_capacity(instance, tile_side, grid_side, grid_frames) if image_grid else 16
-                    creative = uses_visual_support(task)
                     run_res, run_data, media_evidence = analyze_sequence(
                         frames, prompt=single_prompt, task=task,
-                        generate=partial(generate_visual, observation_only=creative),
+                        generate=partial(generate_visual, support=support),
                         instance=instance, grid=image_grid, capacity=capacity,
                         grid_side=grid_side, context_size=context_size, max_tokens=max_tokens,
                     )
-                    if creative:
-                        run_res, run_data = generate_visual(
-                            supported_prompt(original_prompt, run_res), None,
-                            media_evidence['image_count'], synthesis=True,
-                        )
                     skip_scene_inference = media_evidence.get("skipped_reason") == "all_black"
                 elif skip_scene_inference:
                     run_res, run_data = black_scene_observation(single_prompt, task), {}
                 else:
-                    run_res, run_data = generate_visual(single_prompt, input_image)
+                    if h3_story and input_image is not None:
+                        support = STORY_ACTION
+                    elif (input_image is not None and task_definition.story_clip_format
+                            and image_handling != "frame_sequence" and not scene_json and not system_prompt
+                            and requests_story(original_prompt)):
+                        action, _ = generate_visual(single_prompt, input_image, support=STORY_ACTION)
+                        if (action or "").strip():
+                            single_prompt += f"\n\nStory action to film within the reference constraints:\n{action}"
+                    run_res, run_data = generate_visual(single_prompt, input_image, support=support)
+                if support:
+                    reference_count = media_evidence['image_count'] if media_evidence else len(input_image)
+                    if (h3_story and use_sequence_media and story_clips == 1
+                            and (not original_prompt.strip() or requests_story(original_prompt))):
+                        draft, _ = generate_visual(supported_prompt(original_prompt, run_res, h3_story=True), None,
+                                                   reference_count, synthesis=True, support=STORY_ACTION)
+                        if (draft or "").strip():
+                            run_res += f"\n\nProposed story action:\n{draft}"
+                    run_res, run_data = generate_visual(
+                        supported_prompt(original_prompt, run_res, h3_story=h3_story), None, reference_count, synthesis=True,
+                    )
 
                 # ── Multi-task chaining ─────────────────────────────
                 final_task = task
@@ -2466,33 +2527,23 @@ class RvLoader_SmartModelLoader_LM(SmartLLMPanel, io.ComfyNode):
 
                     if len(tasks_to_run) > 1:
                         run_res, run_data = _run_multi_task_chain(
+                            **generation,
                             tasks_to_run=tasks_to_run,
-                            direct_system_prompt=direct_system_prompt, story_clips=story_clips,
+                            direct_system_prompt=direct_system_prompt, story_clips=story_clips, original_prompt=original_prompt,
                             first_result=run_res,
                             first_data=run_data,
-                            instance=instance,
-                            model_family=model_family,
-                            max_tokens=max_tokens,
-                            temperature=temperature,
-                            top_p=top_p,
-                            top_k=top_k,
-                            num_beams=num_beams,
-                            do_sample=do_sample,
-                            seed=seed,
-                            repetition_penalty=repetition_penalty,
-                            context_size=context_size,
                             frame_count=frame_count,
-                            use_few_shot=False,
-                            enable_thinking=enable_thinking,
-                            min_p=min_p,
-                            mirostat=mirostat_int,
-                            mirostat_eta=mirostat_eta,
-                            mirostat_tau=mirostat_tau,
-                            repeat_last_n=repeat_last_n,
-                            stop_sequences=stop_list,
                         )
-                        final_task = tasks_to_run[-1]
+                        final_task = run_data["tasks"][-1]["task"]
 
+                final_definition = selected_tasks[-1] if selected_tasks else None
+                if (story_clips > 1 and final_definition and final_definition.id == final_task
+                        and final_definition.story_clip_format and final_definition.handler != "h3_story"):
+                    chained = final_task != task
+                    guidance = video_chain_prompt(original_prompt, run_data["tasks"][-2]["result"]) if chained else original_prompt
+                    image_count = 0 if chained else (media_evidence["image_count"] if media_evidence else _image_frame_count(input_image))
+                    run_res = _write_video_clips(final_definition, story_clips, guidance, run_res, image_count,
+                                                 bool(image_count and image_handling == "frame_sequence"), generation)
                 story_list = isinstance(run_res, list)
                 caption_json = scene_json and not story_list and final_task not in SCENE_TASK_MODES and (input_image is not None or media_evidence is not None)
                 if caption_json:
@@ -2516,6 +2567,9 @@ class RvLoader_SmartModelLoader_LM(SmartLLMPanel, io.ComfyNode):
                         longest_side=grid_side if image_grid else max_image_side,
                         every_nth=1 if videos else image_stride)
                 if story_list:
+                    if image_handling == "individual_images" and input_image is not None and frame_source is None:
+                        image_source = (min(run_idx, len(flat_images) - 1), len(flat_images))
+                        run_res = [StoryClipPrompt(text, image_source) for text in run_res]
                     results.extend(run_res)
                 else:
                     results.append(run_res)

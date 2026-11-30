@@ -213,9 +213,13 @@ export class TaskLibrary {
         const ids = this.selected, task = this.find(ids[0]);
         if (!task) return;
         const form = this.form, native = form.entry?.family === 'Florence';
-        if (this.find(ids.at(-1))?.handler === 'h3_story') {
+        const finalTask = this.find(ids.at(-1));
+        if (finalTask?.supports_story_clips) {
             form.field(parent, 'story_clips');
-            parent.append(element('div', 'sln-panel-note', '1 writes a single prompt. Enter a clip count, or use 0 to let the story determine its length.'));
+            const hint = finalTask.handler === 'h3_story'
+                ? '1 writes a single prompt. Enter a clip count, or use 0 to let the story determine its length.'
+                : '0 keeps the usual output. Enter the total number of connected clip prompts in this task’s format.';
+            parent.append(element('div', 'sln-panel-note', hint));
         }
         const details = element('details', 'sln-task-preview'); details.append(element('summary', '', native ? 'Native task instructions' : 'System instructions · preview'));
         const text = element('textarea'); text.readOnly = true; text.rows = 5; text.setAttribute('aria-label', 'Effective system instructions');
