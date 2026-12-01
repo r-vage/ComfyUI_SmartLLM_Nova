@@ -353,6 +353,11 @@ def _build_vlm_prompt(task_name, user_prompt, input_image, *, family="Qwen"):
     return get_system_prompt(task_name), user_prompt or "", is_text_only
 
 
+def _h3_has_opening_text(visual):
+    opening = visual.removeprefix("[Shot 1]")
+    return bool(re.split(r"\[\s*shot\s+\d+\s*\]", opening, maxsplit=1, flags=re.IGNORECASE)[0].strip())
+
+
 def _h3_output_contract_issue(task_name, output, image_count, *, story_mode=False):
     # Return a content-safe diagnostic when an H3 response is incomplete.
     if get_h3_mode(task_name) is None and handler(task_name) != "h3_story":
@@ -383,6 +388,8 @@ def _h3_output_contract_issue(task_name, output, image_count, *, story_mode=Fals
         return f"empty required field(s): {', '.join(empty)}"
     if not bodies[0].startswith("[Shot 1]"):
         return "integrated_multimodal_description must begin with [Shot 1]"
+    if not _h3_has_opening_text(bodies[0]):
+        return "the opening [Shot 1] needs a visual description"
 
     resolve_h3_input_mode(task_name, image_count, frame_sequence=sequence_request.get())
     first_line = text.splitlines()[0].strip()
@@ -436,23 +443,25 @@ def _normalize_h3_output(task_name, output, image_count):
     # Reference-image placement is transport metadata, not part of the motion
     # prompt. Drop any leading preamble from older/custom prompts or model output.
     text = str(output or "").strip()
-    if handler(task_name) == "h3_story":
+    is_story = handler(task_name) == "h3_story"
+    if not is_story and get_h3_mode(task_name) is None:
+        return text
+    resolve_h3_input_mode(task_name, image_count, frame_sequence=sequence_request.get())
+    visual_label = _H3_REQUIRED_FIELDS[0]
+    first_field = _H3_FIELD_PATTERN.search(text)
+    if first_field and first_field.group(1).lower() == visual_label:
+        text = text[first_field.start():].lstrip()
+    elif text.startswith("[Shot 1]"):
+        text = f"{visual_label}: {text}"
+    elif not is_story:
+        return text
+    if is_story:
         fields = _h3_field_bodies(text)
         if len(_H3_FIELD_PATTERN.findall(text)) == len(_H3_REQUIRED_FIELDS) and len(fields) == len(_H3_REQUIRED_FIELDS):
-            visual_label = _H3_REQUIRED_FIELDS[0]
             fields[visual_label] = story_visual(fields[visual_label])
             return "\n\n".join(f"{label}: {fields[label]}" for label in _H3_REQUIRED_FIELDS)
         return text
-    if get_h3_mode(task_name) is None:
-        return text
-    resolve_h3_input_mode(task_name, image_count, frame_sequence=sequence_request.get())
-    first_field = _H3_FIELD_PATTERN.search(text)
-    if (
-        first_field is not None
-        and first_field.group(1).lower() == "integrated_multimodal_description"
-    ):
-        return _H3_FIELD_PATTERN.sub(lambda match: match[0].lower(), text[first_field.start():].lstrip())
-    return text
+    return _H3_FIELD_PATTERN.sub(lambda match: match[0].lower(), text)
 
 
 def _h3_fallback_output(
@@ -474,9 +483,14 @@ def _h3_fallback_output(
             None,
         )
 
-    integrated = _first_body("integrated_multimodal_description")
-    if integrated and handler(task_name) == "h3_story":
-        integrated = story_visual(integrated)
+    integrated = ""
+    for fields in candidates:
+        visual = fields.get(_H3_REQUIRED_FIELDS[0], "")
+        if handler(task_name) == "h3_story" or not _h3_has_opening_text(visual):
+            visual = story_visual(visual)
+        if visual:
+            integrated = visual
+            break
     if integrated:
         if not integrated.startswith("[Shot 1]"):
             integrated = f"[Shot 1] {integrated}"

@@ -10,38 +10,42 @@ include-package-data = false
 [project]
 name = "ComfyUI_SmartLLM_Nova"
 description = "Compact configurable LLM, vision, tagging and detection panels for classic ComfyUI and Nodes 2.0, with registry-managed models and native or Docker backends."
-version = "1.1.25"
+version = "1.1.26"
 license = {file = "LICENSE"}
 dependencies = [
     "torch",
     "numpy",
     "Pillow",
     "opencv-python",
-    "safetensors>=0.4,<0.9",
+    "safetensors",
     "torchvision",
-    "timm>=1.0,<1.1",
+    # Older layers import torch._six. Two later releases fail dataclass validation on Python 3.11+.
+    "timm>=0.4.5; python_version < '3.11'",
+    "timm>=0.4.5,!=0.6.11,!=0.6.12; python_version >= '3.11'",
     "psutil",
     "requests",
     "aiohttp",
-    "transformers>=4.51,<5.4",
-    "huggingface_hub>=0.30,<2",
-    "accelerate>=1,<2",
-    "openai>=1,<2",
-    "gguf>=0.13,<0.20",
+    "transformers[accelerate]>=4.51",
+    "huggingface_hub",
+    "accelerate",
+    "openai>=1",
+    "gguf>=0.13",
     "packaging",
     "tqdm",
-    "sentencepiece>=0.2,<0.3",
-    "protobuf>=4.25,<7",
+    "sentencepiece",
+    "protobuf>=3.20",
 ]
 
 [project.optional-dependencies]
 sml = [
-    "bitsandbytes>=0.45,<0.51",
+    "bitsandbytes>=0.43.1",
+    # GGUF vision cleanup accesses native context handles in the 0.3 bindings.
     "llama-cpp-python>=0.3.16,<0.4",
-    "onnxruntime>=1.21,<2",
+    "onnxruntime>=1.17",
+    # Restricted checkpoint loading uses the reviewed 8.4 weights-only loader.
     "ultralytics>=8.4.67,<8.5",
-    "qwen-vl-utils>=0.0.14,<0.1",
-    "peft>=0.18.1,<0.21",
+    "qwen-vl-utils",
+    "peft",
 ]
 
 [project.urls]

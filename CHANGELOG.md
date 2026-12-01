@@ -1,3 +1,18 @@
+## 2026-12-01
+
+### Version: 1.1.26
+
+- **Fix**
+  - MiniMax H3 timeline tasks specify the full opening heading. H3 Timeline and Story keep a complete reply that begins with a described [Shot 1], including when the visual heading is missing. A shot preamble before the full heading no longer triggers another generation.
+  - H3 format recovery retains usable action from an earlier attempt when the corrective reply contains only shot labels.
+  - Shared installations can retain compatible versions of Transformers, Hugging Face Hub and Protobuf. Transformers selects its Accelerate minimum. Florence accepts timm from 0.4.5, with two incompatible releases excluded on Python 3.11 and newer. WD14 accepts ONNX Runtime 1.17 or newer.
+- **Changed files**
+  - .defaults/tasks/builtin.minimax-h3-*-timeline.json.example
+  - core/sml/backend_transformers.py
+  - py/RvLoader_SmartLMLoader.py
+  - pyproject.toml
+  - requirements.txt
+
 ## 2026-11-30
 
 ### Version: 1.1.25

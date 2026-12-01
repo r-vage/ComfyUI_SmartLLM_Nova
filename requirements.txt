@@ -2,21 +2,22 @@ torch
 numpy
 Pillow
 opencv-python
-safetensors>=0.4,<0.9
+safetensors
 torchvision
-timm>=1.0,<1.1
+timm>=0.4.5; python_version < "3.11"
+timm>=0.4.5,!=0.6.11,!=0.6.12; python_version >= "3.11"
 psutil
 requests
 aiohttp
-transformers>=4.51,<5.4
-huggingface_hub>=0.30,<2
-accelerate>=1,<2
-openai>=1,<2
-gguf>=0.13,<0.20
+transformers[accelerate]>=4.51
+huggingface_hub
+accelerate
+openai>=1
+gguf>=0.13
 packaging
 tqdm
-sentencepiece>=0.2,<0.3
-protobuf>=4.25,<7
+sentencepiece
+protobuf>=3.20
 
 # Optional compiled and backend-specific packages:
 # pip install -e ".[sml]"

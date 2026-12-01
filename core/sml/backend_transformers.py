@@ -7,7 +7,7 @@
 # Supported model families:
 # - Mistral3: Ministral 3B/8B/14B, Mistral Small 24B (vision-language)
 # - QwenVL: Qwen2.5-VL, Qwen3-VL (vision-language)
-# - Florence2: Florence-2 base/large (vision-language, requires transformers < 5.0)
+# - Florence2: Florence-2 base/large (vendored vision-language model)
 # - LLM: Text-only models (Mistral, Llama, Qwen, etc.)
 #
 # For GGUF models, see backend_gguf.py (to be created)
